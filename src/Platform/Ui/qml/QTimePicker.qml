@@ -3,115 +3,146 @@ import QtQuick
 import Ui
 
 /**
- * https://www.ics.com/blog/creating-qml-controls-scratch-timepicker
+ * Time picker consisting of an hour and a minute QPicker wheel.
+ * In 12 hour format an additional AM/PM wheel is shown.
+ * time is given in seconds since midnight, independent of the format.
  */
 Item {
     id: root
 
-    signal clicked(int time);
+    signal clicked(int time)
 
     property int interval: 1 // 30 20 15 10 5 2 1 minutes
     property int time
+    property int rows: 5
+
+    /**
+     * True shows hours 0..23, false shows hours 12, 1..11 plus an AM/PM wheel.
+     */
+    property bool use24HourFormat: true
+
+    readonly property var hours: root.use24HourFormat ? Array.from({
+        length: 24
+    }, (_, i) => i) : Array.from({
+        length: 12
+    }, (_, i) => i === 0 ? 12 : i)
+    readonly property var minutes: Array.from({
+        length: Math.floor(60 / interval)
+    }, (_, i) => ('0' + i * interval).slice(-2))
+
+    // Some locales provide no AM/PM designators, fall back to the english ones
+    readonly property var periods: [Qt.locale().amText.length > 0 ? Qt.locale().amText : "AM", Qt.locale().pmText.length > 0 ? Qt.locale().pmText : "PM"]
+
+    // Hour index before the latest user selection, needed to detect the 11 <-> 12 crossing
+    property int _lastHourIndex: 0
 
     width: 200
     height: 300
 
     clip: true
 
-    onTimeChanged: function() {
-        delayTimer.start()
+    function syncFromTime() {
+        if (root.use24HourFormat) {
+            hourPicker.currentIndex = Math.floor(root.time / 3600) % 24;
+        } else {
+            const hour24 = Math.floor(root.time / 3600) % 24;
+            // Index 0 shows "12", so hour24 % 12 is directly the wheel index (0 -> 12 AM, 12 -> 12 PM)
+            hourPicker.currentIndex = hour24 % 12;
+            periodPicker.currentIndex = hour24 >= 12 ? 1 : 0;
+        }
+        minutePicker.currentIndex = Math.floor((root.time % 3600) / 60 / root.interval);
+        root._lastHourIndex = hourPicker.currentIndex;
     }
 
-    Timer {id: delayTimer;  interval: 20;  onTriggered: set(time)}
+    function get() {
+        if (root.use24HourFormat) {
+            return hourPicker.currentIndex * 3600 + minutePicker.currentIndex * root.interval * 60;
+        } else {
+            // PM adds a fixed offset of 12 hours (AM index 0, PM index 1)
+            return (hourPicker.currentIndex + 12 * periodPicker.currentIndex) * 3600 + minutePicker.currentIndex * root.interval * 60;
+        }
+    }
 
-    property int rows:        5
-    property int repetitions: 5
+    /**
+     * Returns true if moving the 12 hour wheel from oldIndex to newIndex passed
+     * the boundary between index 11 ("11") and index 0 ("12").
+     * QPicker only reports the final index, so the shorter way around the wheel is assumed.
+     */
+    function _crossedNoonOrMidnight(oldIndex, newIndex) {
+        const forwardSteps = (newIndex - oldIndex + 12) % 12;
+        if (forwardSteps === 0) {
+            return false;
+        }
+        if (forwardSteps <= 6) {
+            return newIndex < oldIndex; // moved forward and wrapped 11 -> 12
+        }
+        return newIndex > oldIndex; // moved backward and wrapped 12 -> 11
+    }
+
+    function _onHourSelected(index) {
+        if (!root.use24HourFormat && root._crossedNoonOrMidnight(root._lastHourIndex, index)) {
+            periodPicker.currentIndex = 1 - periodPicker.currentIndex;
+        }
+        root._lastHourIndex = index;
+        root.clicked(root.get());
+    }
+
+    onTimeChanged: syncFromTime()
+    onUse24HourFormatChanged: syncFromTime()
+    Component.onCompleted: syncFromTime()
 
     Row {
-        Repeater {
-            id: repeater
+        anchors.fill: parent
 
-            model: [ 24 * repetitions, 60 / interval * repetitions ]
+        QPicker {
+            id: hourPicker
+            width: root.use24HourFormat ? root.width / 2 : root.width * 0.4
+            height: root.height
 
-            delegate: ListView {
-                id: view
+            model: root.hours
+            cyclic: true
+            visibleRows: root.rows
+            horizontalAlignment: Text.AlignRight
+            textMargin: 50
 
-                property int column: index
-
-                width: root.width / 2
-                height: root.height
-                snapMode: ListView.SnapToItem
-
-                model: modelData
-
-                delegate: Item {
-                    width: root.width / 2
-                    height: root.height / rows
-
-                    QLabel {
-                        text: view.get(index)
-
-                        font.pixelSize: Math.min(0.5 * parent.width, parent.height)
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.right: column == 0 ? parent.right : undefined
-                        anchors.left:  column == 1 ? parent.left  : undefined
-                        anchors.rightMargin: 50
-
-                        opacity: {
-                            if (view.currentIndex === index) {
-                                return 1;
-                            }
-
-                            var diff = Math.abs(view.currentIndex - index)
-                            return diff < 2 ? 0.4 : 0.2;
-                        }
-                    }
-                }
-
-                onMovementEnded: {select(view);  timer.restart()}
-                onFlickEnded:    {select(view);  timer.restart()}
-                Timer {id: timer;  interval: 1;  onTriggered: clicked(root.get())}
-
-                function get(index) {
-                         if(column == 0)  return index % 24                            // hour
-                    else if(column == 1)  return ('0' + (index * interval) % 60).slice(-2) // minute
-                }
+            onSelected: function (index) {
+                root._onHourSelected(index);
             }
+        }
+
+        QPicker {
+            id: minutePicker
+            width: hourPicker.width
+            height: root.height
+
+            model: root.minutes
+            cyclic: true
+            visibleRows: root.rows
+            horizontalAlignment: Text.AlignLeft
+
+            onSelected: root.clicked(root.get())
+        }
+
+        QPicker {
+            id: periodPicker
+            visible: !root.use24HourFormat
+            width: root.width - hourPicker.width - minutePicker.width
+            height: root.height
+
+            model: root.periods
+            cyclic: false
+            visibleRows: root.rows
+            horizontalAlignment: Text.AlignLeft
+            fontPixelSize: minutePicker.fontPixelSize * 0.6
+
+            onSelected: root.clicked(root.get())
         }
     }
 
     QLabel {
         text: ':'
-        font.pixelSize: Math.min(0.5 * root.width / 2, root.height / rows)
+        font.pixelSize: Math.min(0.5 * hourPicker.width, root.height / root.rows)
         anchors.verticalCenter: parent.verticalCenter
-        x: root.width / 2 - 25
-    }
-
-    function set(time) {
-        if (repeater.count < 2 || !repeater.itemAt(0) || !repeater.itemAt(1)) {
-            console.warn("QTimePicker: Not enough items in repeater to set time");
-            return;
-        }
-
-        var hours = Math.floor(root.time / 3600);
-        var minutes = Math.floor((root.time - (hours * 3600)) / 60);
-
-        repeater.itemAt(0).positionViewAtIndex(24            * (repetitions - 1) / 2 + hours, ListView.Center)
-        repeater.itemAt(1).positionViewAtIndex(60 / interval * (repetitions - 1) / 2 + minutes / interval, ListView.Center)
-
-        for(var column = 0; column < repeater.count; column++) {
-            select(repeater.itemAt(column))
-        }
-    }
-
-    function select(view) {
-        view.currentIndex = view.indexAt(0, view.contentY + 0.5 * view.height)
-    }
-
-    function get() {
-        var hours = repeater.itemAt(0).get(repeater.itemAt(0).currentIndex)
-        var minutes = repeater.itemAt(1).get(repeater.itemAt(1).currentIndex)
-
-        return hours * 3600 + minutes * 60
+        x: hourPicker.width - 25
     }
 }

@@ -19,16 +19,34 @@ public:
     virtual void initialize() = 0;
 
     /**
+     * Gets the time format used for displaying time
+     * @return The time format as a string
+     */
+    virtual bool isTimeFormat24Hour() = 0;
+
+    /**
      * Gets the time format used for displaying time.
      * @return The time format as a string.
      */
     virtual std::string getTimeFormat() = 0;
 
     /**
+     * Sets the time format used for displaying time.
+     * @param is24HourFormat Timeformat as boolean. True for 24Hours and False for 12Hours
+     */
+    virtual void setTimeFormat(bool is24HourFormat) = 0;
+
+    /**
      * Gets the time zone used for displaying time.
-     * @return The time zone as a string.
+     * @return The time zone as IANA zone identifier (e.g. "Europe/Zurich").
      */
     virtual std::string getTimeZone() = 0;
+
+    /**
+     * Sets the time zone used for displaying time.
+     * @param timeZone IANA zone identifier (e.g. "Europe/Zurich").
+     */
+    virtual void setTimeZone(std::string const& timeZone) = 0;
 
     /**
      * Gets persisted display brightness in range 0..100.

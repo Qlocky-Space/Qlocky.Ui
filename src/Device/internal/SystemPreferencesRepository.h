@@ -21,14 +21,29 @@ public:
     void initialize() final;
 
     /**
+     * @see SystemPreferencesRepositoryIfc::isTimeFormat24Hour
+     */
+    bool isTimeFormat24Hour() final;
+
+    /**
      * @see SystemPreferencesRepositoryIfc::getTimeFormat
      */
     std::string getTimeFormat() final;
 
     /**
+     * @see SystemPreferencesRepositoryIfc::setTimeFormat
+     */
+    void setTimeFormat(bool is24HourFormat) final;
+
+    /**
      * @see SystemPreferencesRepositoryIfc::getTimeZone
      */
     std::string getTimeZone() final;
+
+    /**
+     * @see SystemPreferencesRepositoryIfc::setTimeZone
+     */
+    void setTimeZone(std::string const& timeZone) final;
 
     /**
      * @see SystemPreferencesRepositoryIfc::getDisplayBrightnessPercent
@@ -53,6 +68,7 @@ public:
 private:
 
     static std::string const SYSTEM_PREFERENCES_NAMESPACE;
+    static std::string const DEFAULT_TIME_ZONE;
 
     struct Preferences final {
         inline static std::string const PROP_TIMEZONE_KEY {"TimeZone"};
